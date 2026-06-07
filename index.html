@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- Playables SDK -->
+<script>// Playables SDK v1.0.0
+// Game lifecycle bridge: rAF-based game-ready detection + event communication
+(function() {
+  'use strict';
+  if (window.playablesSDK) return;
+  var HANDLER_NAME = 'playablesGameEventHandler';
+  var ANDROID_BRIDGE_NAME = '_MetaPlayablesBridge';
+  var RAF_FRAME_THRESHOLD = 3;
+  var gameReadySent = false;
+  var firstInteractionSent = false;
+  var errorSent = false;
+  var frameCount = 0;
+  var originalRAF = window.requestAnimationFrame;
+
+  function hasIOSBridge() {
+    return !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers[HANDLER_NAME]);
+  }
+  function hasAndroidBridge() {
+    return !!(window[ANDROID_BRIDGE_NAME] && typeof window[ANDROID_BRIDGE_NAME].postEvent === 'function');
+  }
+  function isInIframe() {
+    return !!(window.parent && window.parent !== window);
+  }
+  function sendEvent(eventName, payload) {
+    var message = { type: eventName, payload: payload || {}, timestamp: Date.now() };
+    if (hasIOSBridge()) { try { window.webkit.messageHandlers[HANDLER_NAME].postMessage(message); } catch (e) {} return; }
+    if (hasAndroidBridge()) { try { var p = payload || {}; p.__secureToken = window.__fbAndroidBridgeAuthToken || ''; p.timestamp = message.timestamp; window[ANDROID_BRIDGE_NAME].postEvent(eventName, JSON.stringify(p)); } catch (e) {} return; }
+    if (isInIframe()) { try { window.parent.postMessage(message, '*'); } catch (e) {} return; }
+  }
+  function onFrame() {
+    if (gameReadySent) return; frameCount++;
+    if (frameCount >= RAF_FRAME_THRESHOLD) { gameReadySent = true; sendEvent('game_ready', { frame_count: frameCount, detected_at: Date.now() }); return; }
+    originalRAF.call(window, onFrame);
+  }
+  if (originalRAF) {
+    window.requestAnimationFrame = function(callback) {
+      if (!gameReadySent) {
+        return originalRAF.call(window, function(timestamp) {
+          frameCount++;
+          if (frameCount >= RAF_FRAME_THRESHOLD && !gameReadySent) { gameReadySent = true; sendEvent('game_ready', { frame_count: frameCount, detected_at: Date.now() }); }
+          callback(timestamp);
+        });
+      }
+      return originalRAF.call(window, callback);
+    };
+  }
+  function setupFirstInteractionDetection() {
+    var events = ['touchstart', 'mousedown', 'keydown'];
+    function onFirstInteraction() { if (firstInteractionSent) return; firstInteractionSent = true; sendEvent('user_interaction_start', null); for (var i = 0; i < events.length; i++) document.removeEventListener(events[i], onFirstInteraction, true); }
+    for (var i = 0; i < events.length; i++) document.addEventListener(events[i], onFirstInteraction, true);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setupFirstInteractionDetection);
+  else setupFirstInteractionDetection();
+  window.addEventListener('error', function(event) { if (errorSent) return; errorSent = true; sendEvent('error', { message: event.message || 'Unknown error', source: event.filename || '', lineno: event.lineno || 0, colno: event.colno || 0, auto_captured: true }); });
+  window.addEventListener('unhandledrejection', function(event) { if (errorSent) return; errorSent = true; var reason = event.reason; sendEvent('error', { message: (reason instanceof Error) ? reason.message : String(reason), type: 'unhandled_promise_rejection', auto_captured: true }); });
+  window.playablesSDK = { complete: function(score) { sendEvent('game_ended', { score: score, completed: true }); }, error: function(message) { if (errorSent) return; errorSent = true; sendEvent('error', { message: message || 'Unknown error', auto_captured: false }); }, sendEvent: function(eventName, payload) { if (!eventName || typeof eventName !== 'string') return; sendEvent(eventName, payload); } };
+  if (originalRAF) originalRAF.call(window, onFrame);
+})();</script>
+<script>
+(function() {
+  if (window.__playableTouchPatchInstalled) return;
+  window.__playableTouchPatchInstalled = true;
+  var origAdd = EventTarget.prototype.addEventListener;
+  var blockedTypes = { touchstart: 1, touchmove: 1, wheel: 1 };
+  EventTarget.prototype.addEventListener = function(type, listener, options) {
+    if (blockedTypes[type]) {
+      if (options === undefined || options === null) options = { passive: true };
+      else if (typeof options === 'boolean') options = { capture: options, passive: true };
+      else options = Object.assign({}, options, { passive: true });
+    }
+    return origAdd.call(this, type, listener, options);
+  };
+})();
+</script>
+<script>window.Intl=window.Intl||{};Intl.t=function(s){return(Intl._locale&&Intl._locale[s])||s;};</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Mara's Educational Badge Book</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{--pink:#ec4899;--pink-light:#fff0f6;--pink-200:#fbcfe8;--pink-300:#f9a8d4;--green:#22c55e;--red:#ef4444;--blue:#3b82f6;--orange:#f97316}
+html,body{margin:0;padding:0;background:var(--pink-light);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#1f2937;overscroll-behavior:none}
+.app{max-width:520px;margin:0 auto;min-height:100vh}
+header{background:linear-gradient(135deg,#ec4899 0%,#db2777 100%);color:white;padding:24px 16px 28px;text-align:center;border-radius:0 0 32px 32px;box-shadow:0 8px 24px rgba(236,72,153,.3)}
+header h1{margin:0;font-size:28px;letter-spacing:.5px}
+header p{margin:6px 0 0;opacity:.95;font-size:16px}
+.age-selector{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;padding:16px}
+.age-btn{background:white;border-radius:16px;padding:14px 8px;text-align:center;cursor:pointer;border:3px solid transparent;transition:all .2s}
+.age-btn.active{border-color:var(--pink);background:var(--pink-light);transform:scale(1.05);font-weight:bold}
+.age-btn .age-num{font-size:22px;font-weight:bold;display:block}
+.age-btn-46{color:var(--green);border-color:var(--green)}
+.age-btn-79{color:var(--blue);border-color:var(--blue)}
+.age-btn-1012{color:var(--orange);border-color:var(--orange)}
+.card{background:white;border-radius:28px;padding:22px;margin:16px;box-shadow:0 6px 20px rgba(236,72,153,.12)}
+.btn{background:var(--pink);color:white;border:none;border-radius:18px;padding:18px 24px;font-size:20px;font-weight:700;width:100%;cursor:pointer;touch-action:manipulation;transition:transform .05s,opacity .2s;box-shadow:0 4px 12px rgba(236,72,153,.3);margin-top:8px}
+.btn:active{transform:scale(.97)}
+.btn-secondary{background:#f3f4f6;color:#374151;box-shadow:none}
+.btn:disabled{opacity:.5}
+h2{margin:0 0 8px;font-size:26px;color:#be185d}
+h3{margin:0 0 4px;font-size:22px}
+p{margin:0 0 12px;line-height:1.4;color:#4b5563}
+.quest{padding:0 0 40px}
+.hidden{display:none!important}
+.progress{background:#fdf2f8;border-radius:14px;padding:12px 16px;font-weight:700;color:#be185d;margin:12px 0 18px;text-align:center;font-size:18px}
+.match-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.match-btn{background:white;border:3px solid var(--pink-200);border-radius:22px;padding:18px;min-height:78px;display:flex;align-items:center;justify-content:center;cursor:pointer;font-weight:700;transition:all .2s;touch-action:manipulation;user-select:none}
+.match-btn.emoji{font-size:42px}
+.match-btn.word{font-size:20px;color:#831843}
+.match-btn.selected{border-color:var(--pink);background:#fdf2f8;transform:scale(1.03)}
+.match-btn.correct{background:#dcfce7!important;border-color:var(--green)!important;color:#15803d}
+.match-btn.wrong{background:#fee2e2!important;border-color:var(--red)!important;animation:shake .35s}
+.match-btn:disabled{opacity:.8}
+@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.whack-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:18px 0}
+.hole{aspect-ratio:1;background:linear-gradient(180deg,#fbcfe8,#f9a8d4);border-radius:22px;display:flex;align-items:center;justify-content:center;font-size:44px;border:3px solid #f472b6;cursor:pointer;box-shadow:inset 0 6px 12px rgba(0,0,0,.08);touch-action:manipulation;transition:transform .05s}
+.hole:active{transform:scale(.95)}
+.hole.active{background:white;border-color:var(--pink);box-shadow:0 0 0 4px rgba(236,72,153,.2),inset 0 2px 6px rgba(0,0,0,.05)}
+.code-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+.code-item{background:#fdf2f8;border-radius:20px;padding:14px;text-align:center;border:2px solid var(--pink-200)}
+.code-eq{font-size:20px;font-weight:800;color:#831843;margin-bottom:8px}
+.code-input{width:100%;padding:14px;font-size:24px;border:3px solid var(--pink-300);border-radius:14px;text-align:center;font-weight:700;background:white}
+.code-input:focus{outline:none;border-color:var(--pink)}
+.code-input.correct{border-color:var(--green);background:#dcfce7;color:#15803d}
+.code-letter{height:38px;font-size:30px;font-weight:900;color:var(--pink);margin-top:6px;letter-spacing:2px}
+.input-big{width:100%;padding:18px;font-size:26px;border:3px solid var(--pink-300);border-radius:18px;text-align:center;font-weight:700;margin:12px 0;background:white}
+.input-big:focus{outline:none;border-color:var(--pink)}
+.result{background:linear-gradient(135deg,#fdf2f8,#fae8ff);border:3px dashed var(--pink);border-radius:22px;padding:20px;text-align:center;margin-top:18px;font-size:22px;font-weight:800;color:#be185d}
+.quest-card{position:relative}
+.quest-card .quest-icon{font-size:38px;margin-bottom:8px}
+.quest-card.earned{border:2px solid var(--green);box-shadow:0 6px 20px rgba(34,197,94,.15)}
+.quest-card.earned::after{content:"🏅";position:absolute;top:18px;right:20px;font-size:28px}
+#home{padding-bottom:40px}
+.back-btn{margin-bottom:14px}
+#r-problem{font-size:52px;text-align:center;margin:26px 0;font-weight:900;color:#ec4899;min-height:70px}
+.share-box{background:#e0e7ff;border-radius:16px;padding:12px;margin:16px;text-align:center}
+#share-link{width:100%;padding:10px;border:1px solid #ccc;border-radius:8px;margin:8px 0}
+@media (max-width:380px){.match-btn.emoji{font-size:36px;min-height:70px}.hole{font-size:38px}}
+</style>
+</head>
+<body>
+<div class="app">
+<header>
+  <h1>🌸 Mara's Educational Badges</h1>
+  <p>Learn • Play • Earn Badges! <br>Total: <strong><span id="total-badges">0</span>/12</strong></p>
+</header>
+
+<!-- AGE GROUP SELECTOR -->
+<div class="age-selector">
+  <div class="age-btn age-btn-46 active" data-age="4-6" onclick="switchAge('4-6')">
+    <span class="age-num">4-6</span>
+    <small>Little Learners</small>
+  </div>
+  <div class="age-btn age-btn-79" data-age="7-9" onclick="switchAge('7-9')">
+    <span class="age-num">7-9</span>
+    <small>Junior Scholars</small>
+  </div>
+  <div class="age-btn age-btn-1012" data-age="10-12" onclick="switchAge('10-12')">
+    <span class="age-num">10-12</span>
+    <small>Expert Explorers</small>
+  </div>
+</div>
+
+<!-- SHARE LINK AREA -->
+<div class="share-box">
+  <button class="btn btn-secondary" onclick="generateShareLink()">🔗 Generate My Share Link</button>
+  <input type="text" id="share-link" class="hidden" readonly>
+  <button id="copy-btn" class="btn hidden" onclick="copyLink()">📋 Copy Link</button>
+</div>
+
+<!-- ============================================== -->
+<!-- 🟢 AGES 4-6 : LITTLE LEARNERS -->
+<!-- ============================================== -->
+<div id="home-4-6" class="home-page">
+  <div class="card quest-card" data-badge="4-6-1">
+    <div class="quest-icon">🔤</div>
+    <h3>1. Letter Match</h3>
+    <p id="s46-1">🎯 Match letter to sound/word</p>
+    <button class="btn" onclick="showQuest(1, '4-6')">Play</button>
+  </div>
+  <div class="card quest-card" data-badge="4-6-2">
+    <div class="quest-icon">🔢</div>
+    <h3>2. Count & Tap</h3>
+    <p id="s46-2">🎯 Tap the correct number of items</p>
+    <button class="btn" onclick="showQuest(2, '4-6')">Play</button>
+  </div>
+  <div class="card quest-card" data-badge="4-6-3">
+    <div class="quest-icon">🟦</div>
+    <h3>3. Shape Code</h3>
+    <p id="s46-3">🎯 Identify shapes to unlock</p>
+    <button class="btn" onclick="showQuest(3, '4-6')">Play</button>
+  </div>
+  <div class="card quest-card" data-badge="4-6-4">
+    <div class="quest-icon">🎨</div>
+    <h3>4. Colors Quiz</h3>
+    <p id="s46-4">🎯 Name all the colors</p>
+    <button class="btn" onclick="showQuest(4, '4-6')">Play</button>
+  </div>
+</div>
+
+<!-- ============================================== -->
+<!-- 🟡 AGES 7-9 : JUNIOR SCHOLARS -->
+<!-- ============================================== -->
+<div id="home-7-9" class="home-page hidden">
+  <div class="card quest-card" data-badge="7-9-1">
+    <div class="quest-icon">📝</div>
+    <h3>1. Spelling Match</h3>
+    <p id="s79-1">🎯 Match word to correct spelling</p>
+    <button class="btn" onclick="showQuest(1, '7-9')">Play</button>
+  </div>
+  <div class="card quest-card" data-badge="7-9-2">
+    <div class="quest-icon">➕</div>
+    <h3>2. Math Facts</h3>
+    <p id="s79-2">🎯 Whack the correct answer</p>
+    <button class="btn" onclick="showQuest(2, '7-9')">Play</button>
+  </div>
+  <div class="card quest-card" data-badge="7-9-3">
+    <div class="quest-icon">🕰️</div>
+    <h3>3. Time Code</h3>
+    <p id="s79-3">🎯 Read clocks to get password</p>
+    <button class="btn" onclick="showQuest(3, '7-9')">Play</button>
+  </div>
+  <div class="card quest-card" data-badge="7-9-4">
+    <div class="quest-icon">🔬</div>
+    <h3>4. Science Quiz</h3>
+    <p id="s79-4">🎯 Answer science questions</p>
+    <button class="btn" onclick="showQuest(4, '7-9')">Play</button>
+  </div>
+</div>
+
+<!-- ============================================== -->
+<!-- 🔴 AGES 10-12 : EXPERT EXPLORERS -->
+<!-- ============================================== -->
+<div id="home-10-12" class="home-page hidden">
+  <div class="card quest-card" data-badge="10-12-1">
+    <div class="quest-icon">🗺️</div>
+    <h3>1. Geography Match</h3>
+    <p id="s1012-1">🎯 Match countries & capitals</p>
+    <button class="btn" onclick="showQuest(1, '10-12')">Play</button>
+  </div>
+  <div class="card quest-card" data-badge="10-12-2">
+    <div class="quest-icon">✖️</div>
+    <h3>2. Times Tables</h3>
+    <p id="s1012-2">🎯 Whack the right multiplication</p>
+    <button class="btn" onclick="showQuest(2, '10-12')">Play</button>
+  </div>
+  <div class="card quest-card" data-badge="10-12-3">
+    <div class="quest-icon">➗</div>
+    <h3>3. Fraction Code</h3>
+    <p id="s1012-3">🎯 Solve fractions to unlock</p>
+    <button class="btn" onclick="showQuest(3, '10-12')">Play</button>
+  </div>
+  <div class="card quest-card" data-badge="10-12-4">
+    <div class="quest-icon">🧠</div>
+    <h3>4. Logic Quiz</h3>
+    <p id="s1012-4">🎯 Problem solving & reasoning</p>
+    <button class="btn" onclick="showQuest(4, '10-12')">Play</button>
+  </div>
+</div>
+
+
+<!-- ============================================== -->
+<!-- QUEST PAGES -->
+<!-- ============================================== -->
+
+<!-- QUEST 1: MATCHING GAME -->
+<div id="quest1" class="quest hidden">
+  <div class="card">
+    <button class="btn btn-secondary back-btn" onclick="showHome()">← Back</button>
+    <h2 id="q1-title"></h2>
+    <p id="q1-desc"></p>
+    <div class="progress">Matches: <span id="m1-score">0</span>/10 • Tries: <span id="m1-tries">0</span>/10</div>
+    <div class="match-grid"><div id="left-col"></div><div id="right-col"></div></div>
+    <div id="m1-result" class="result hidden"></div>
+    <button class="btn" onclick="initMatch()">Restart</button>
+  </div>
+</div>
+
+<!-- QUEST 2: WHACK-A-FACT -->
+<div id="quest2" class="quest hidden">
+  <div class="card">
+    <button class="btn btn-secondary back-btn" onclick="showHome()">← Back</button>
+    <h2 id="q2-title"></h2>
+    <p id="q2-desc"></p>
+    <div class="progress">Hits: <span id="w-hits">0</span> • Round: <span id="w-round">0</span>/10</div>
+    <div class="whack-grid" id="whack-grid"></div>
+    <button id="w-start" class="btn" onclick="startWhack()">START</button>
+    <div id="w-result" class="result hidden"></div>
+  </div>
+</div>
+
+<!-- QUEST 3: CODE BREAKER -->
+<div id="quest3" class="quest hidden">
+  <div class="card">
+    <button class="btn btn-secondary back-btn" onclick="showHome()">← Back</button>
+    <h2 id="q3-title"></h2>
+    <p id="q3-desc"></p>
+    <div class="code-grid" id="code-grid"></div>
+    <div id="code-password" class="hidden">
+      <input id="pwd-input" class="input-big" type="text" placeholder="PASSWORD" autocapitalize="characters">
+      <button class="btn" onclick="checkPassword()">Unlock Badge</button>
+    </div>
+    <div id="code-result" class="result hidden"></div>
+  </div>
+</div>
+
+<!-- QUEST 4: QUIZ GAME -->
+<div id="quest4" class="quest hidden">
+  <div class="card">
+    <button class="btn btn-secondary back-btn" onclick="showHome()">← Back</button>
+    <h2 id="q4-title"></h2>
+    <p id="q4-desc"></p>
+    <div class="progress">Question <span id="r-qnum">1</span>/10 • Score: <span id="r-score">0</span></div>
+    <div id="r-problem"></div>
+    <input id="r-answer" class="input-big" type="text" inputmode="text" placeholder="Answer">
+    <button class="btn" onclick="submitQuiz()" id="r-submit">Check Answer</button>
+    <button class="btn btn-secondary hidden" id="r-next" onclick="nextQuiz()">Next →</button>
+    <div id="r-result" class="result hidden"></div>
+    <button id="r-start" class="btn" onclick="startQuiz()">Start Game</button>
+  </div>
+</div>
+
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+let CURRENT_AGE = '4-6';
+let CURRENT_QUEST = null;
+
+// --------------------------
+// EDUCATIONAL CONTENT DATA
+// --------------------------
+const CONTENT = {
+  "4-6": {
+    match: [
+      {emoji:'🍎',word:'A'}, {emoji:'🦋',word:'B'}, {emoji:'🐱',word:'C'}, {emoji:'🐶',word:'D'}, {emoji:'🐘',word:'E'},
+      {emoji:'🍟',word:'F'}, {emoji:'🐸',word:'G'}, {emoji:'🍇',word:'G'}, {emoji:'🏠',word:'H'}, {emoji:'🍦',word:'I'}
+    ],
+    whack: [
+      {question:'1 + 1 =', answer:2}, {question:'2 + 2 =', answer:4}, {question:'3 + 1 =', answer:4}, {question:'5 - 2 =', answer:3},
+      {question:'Count: ⭐⭐⭐', answer:3}, {question:'Count: 🐰🐰🐰🐰', answer:4}, {question:'Biggest number: 2,5,1', answer:5}
+    ],
+    code: [
+      {eq:'3 sides?', ans:'triangle', letter:'L'}, {eq:'4 sides equal?', ans:'square', letter:'E'},
+      {eq:'Round shape?', ans:'circle', letter:'A'}, {eq:'3D ball shape?', ans:'sphere', letter:'R'}
+    ],
+    password:'LEAR',
+    quiz: [
+      {q:'What color is the sky?', a:'blue'}, {q:'What color is grass?', a:'green'}, {q:'Color of sun?', a:'yellow'},
+      {q:'Color of snow?', a:'white'}, {q:'Color of apple?', a:'red'}, {q:'Color of banana?', a:'yellow'}
+    ]
+  },
+  "7-9": {
+    match: [
+      {emoji:'🐶',word:'DOG'}, {emoji:'🐱',word:'CAT'}, {emoji:'🏃',word:'RUN'}, {emoji:'📚',word:'BOOK'}, {emoji:'✏️',word:'PENCIL'},
+      {emoji:'🚗',word:'CAR'}, {emoji:'🏠',word:'HOUSE'}, {emoji:'🌳',word:'TREE'}, {emoji:'🍽️',word:'EAT'}, {emoji:'💤',word:'SLEEP'}
+    ],
+    whack: [
+      {question:'10 + 5 =', answer:15}, {question:'20 - 8 =', answer:12}, {question:'6 + 7 =', answer:13}, {question:'15 - 5 =', answer:10},
+      {question:'3 × 2 =', answer:6}, {question:'5 × 1 =', answer:5}, {question:'9 - 3 =', answer:6}, {question:'8 + 4 =', answer:12}
+    ],
+    code: [
+      {eq:'Hour hand at 3', ans:'3', letter:'T'}, {eq:'Minute hand at 12', ans:'oclock', letter:'I'},
+      {eq:'Half past 4', ans:'4:30', letter:'M'}, {eq:'Quarter past 2', ans:'2:15', letter:'E'}
+    ],
+    password:'TIME',
+    quiz: [
+      {q:'Planet we live on?', a:'earth'}, {q:'Animal that flies?', a:'bird'}, {q:'Water freezes into?', a:'ice'},
+      {q:'Star closest to Earth?', a:'sun'}, {q:'Rainbow has how many colors?', a:'7'}, {q:'Plant needs this to grow?', a:'sunlight'}
+    ]
+  },
+  "10-12": {
+    match: [
+      {emoji:'🗼',word:'FRANCE'}, {emoji:'🗽',word:'USA'}, {emoji:'🗿',word:'EGYPT'}, {emoji:'🏯',word:'JAPAN'}, {emoji:'🏔️',word:'NEPAL'},
+      {emoji:'🦘',word:'AUSTRALIA'}, {emoji:'🦁',word:'AFRICA'}, {emoji:'🌎',word:'WORLD'}, {emoji:'🌊',word:'OCEAN'}, {emoji:'🏝️',word:'ISLAND'}
+    ],
+    whack: [
+      {question:'6 × 7 =', answer:42}, {question:'8 × 9 =', answer:72}, {question:'12 × 5 =', answer:60}, {question:'9 × 6 =', answer:54},
+      {question:'7 × 8 =', answer:56}, {question:'11 × 4 =', answer:44}, {question:'5 × 9 =', answer:45}, {question:'10 × 12 =', answer:120}
+    ],
+    code: [
+      {eq:'1/2 + 1/2 =', ans:'1', letter:'F'}, {eq:'Equivalent to 2/4', ans:'1/2', letter:'R'},
+      {eq:'Larger: 1/3 or 1/2?', ans:'1/2', letter:'A'}, {eq:'3/4 - 1/4 =', ans:'1/2', letter:'C'}
+    ],
+    password:'FRAC',
+    quiz: [
+      {q:'2x + 5 = 15, x=?', a:'5'}, {q:'Capital of UK?', a:'london'}, {q:'Force pulling us down?', a:'gravity'},
+      {q:'Largest ocean?', a:'pacific'}, {q:'Square root of 64?', a:'8'}, {q:'Chemical symbol H2O?', a:'water'}
+    ]
+  }
+};
+
+// --------------------------
+// AGE SWITCHING
+// --------------------------
+function switchAge(age) {
+  CURRENT_AGE = age;
+  document.querySelectorAll('.age-btn').forEach(b=>b.classList.remove('active'));
+  event.currentTarget.classList.add('active');
+  document.querySelectorAll('.home-page').forEach(h=>h.classList.add('hidden'));
+  $(`home-${age}`).classList.remove('hidden');
+  updateHome();
+}
+
+// --------------------------
+// QUEST 1: MATCH GAME
+// --------------------------
+let mSelected,mCorrect,mAttempts;
+function initMatch(){
+  const data = CONTENT[CURRENT_AGE].match;
+  const left=$('left-col'),right=$('right-col');
+  left.innerHTML='';right.innerHTML='';
+  mSelected=null;mCorrect=0;mAttempts=0;
+  $('m1-score').textContent='0';$('m1-tries').textContent='0';
+  $('m1-result').classList.add('hidden');
+  data.forEach(a=>{
+    const b=document.createElement('button');
+    b.className='match-btn emoji';b.dataset.word=a.word;b.textContent=a.emoji;
+    b.onclick=()=>selectEmoji(b);left.appendChild(b);
+  });
+  [...data].sort(()=>Math.random()-.5).forEach(a=>{
+    const b=document.createElement('button');
+    b.className='match-btn word';b.dataset.word=a.word;b.textContent=a.word;
+    b.onclick=()=>selectWord(b);right.appendChild(b);
+  });
+}
+function selectEmoji(btn){
+  if(btn.classList.contains('correct'))return;
+  document.querySelectorAll('#left-col .selected').forEach(e=>e.classList.remove('selected'));
+  btn.classList.add('selected');mSelected=btn;
+}
+function selectWord(btn){
+  if(!mSelected||btn.classList.contains('correct'))return;
+  mAttempts++;$('m1-tries').textContent=mAttempts;
+  const match=mSelected.dataset.word===btn.dataset.word;
+  if(match){
+    mCorrect++;$('m1-score').textContent=mCorrect;
+    mSelected.classList.remove('selected');mSelected.classList.add('correct');btn.classList.add('correct');
+    mSelected.disabled=true;btn.disabled=true;
+  }else{
+    mSelected.classList.add('wrong');btn.classList.add('wrong');
+    setTimeout(()=>{mSelected&&mSelected.classList.remove('selected','wrong');btn.classList.remove('wrong');},350);
+  }
+  mSelected=null;
+  if(mAttempts>=10||mCorrect===10)endMatch();
+}
+function endMatch(){
+  document.querySelectorAll('.match-btn').forEach(b=>b.disabled=true);
+  const ok=mCorrect>=7;
+  if(ok)localStorage.setItem(`badge_${CURRENT_AGE}_1`,'true');
+  $('m1-result').classList.remove('hidden');
+  $('m1-result').innerHTML=ok?`🎉 You got ${mCorrect}/10!<br>Badge Earned!`:`${mCorrect}/10.<br>Need 7 for badge.`;
+  updateHome();
+}
+
+// --------------------------
+// QUEST 2: WHACK GAME
+// --------------------------
+let wHoles=[],wActive=-1,wHits=0,wRound=0,wTimer=null,wData=[];
+function buildWhackGrid(){
+  const g=$('whack-grid');g.innerHTML='';wHoles=[];
+  for(let i=0;i<10;i++){const d=document.createElement('div');d.className='hole';d.onclick=()=>whack(i);g.appendChild(d);wHoles.push(d);}
+}
+function startWhack(){
+  wData = CONTENT[CURRENT_AGE].whack;
+  wHits=0;wRound=0;wActive=-1;$('w-hits').textContent='0';$('w-round').textContent='0';
+  $('w-result').classList.add('hidden');$('w-start').disabled=true;
+  wTimer=setInterval(()=>{
+    wRound++;$('w-round').textContent=wRound;showFact();
+    if(wRound>=10){clearInterval(wTimer);setTimeout(endWhack,1100);}
+  },1300);
+}
+function showFact(){
+  wHoles.forEach(h=>{h.classList.remove('active');h.textContent='';h.dataset.ans='';});
+  const fact = wData[Math.floor(Math.random()*wData.length)];
+  const correctIdx = Math.floor(Math.random()*10);
+  
+  // Show correct answer in one hole
+  wHoles[correctIdx].classList.add('active');
+  wHoles[correctIdx].textContent = fact.answer;
+  wHoles[correctIdx].dataset.ans = 'correct';
+  
+  // Fill other holes with wrong answers
+  for(let i=0;i<10;i++){
+    if(i!==correctIdx){
+      let wrong;
+      do { wrong = fact.answer + Math.floor(Math.random()*5)-2; } 
+      while(wrong === fact.answer || wrong < 1);
+      wHoles[i].textContent = wrong;
+    }
+  }
+  wActive = correctIdx;
+}
+function whack(i){
+  if(wHoles[i].dataset.ans === 'correct'){
+    wHits++;$('w-hits').textContent=wHits;
+    wHoles[i].classList.remove('active');wHoles[i].style.background = 'var(--green)';
+    setTimeout(()=>{ wHoles[i].style.background = ''; },300);
+    wActive=-1;
+  } else {
+    wHoles[i].style.background = 'var(--red)';
+    setTimeout(()=>{ wHoles[i].style.background = ''; },300);
+  }
+}
+function endWhack(){
+  $('w-start').disabled=false;wHoles.forEach(h=>{h.classList.remove('active');h.textContent='';delete h.dataset.ans;});
+  const ok=wHits>=7;if(ok)localStorage.setItem(`badge_${CURRENT_AGE}_2`,'true');
+  $('w-result').classList.remove('hidden');
+  $('w-result').innerHTML=ok?`🎉 ${wHits} hits!<br>Badge Earned!`:`${wHits} hits.<br>Need 7 for badge.`;
+  updateHome();
+}
+
+// --------------------------
+// QUEST 3: CODE BREAKER
+// --------------------------
+let codeData=[];
+function initCode(){
+  codeData = CONTENT[CURRENT_AGE].code;
+  const grid=$('code-grid');grid.innerHTML='';$('code-result').classList.add('hidden');$('code-password').classList.add('hidden');$('pwd-input').value='';
+  codeData.forEach((c,i)=>{
+    const d=document.createElement('div');d.className='code-item';
+    d.innerHTML=`<div class="code-eq">${c.eq}</div><input class="code-input" type="text" id="c${i}"><div class="code-letter" id="l${i}"></div>`;
+    grid.appendChild(d);
+  });
+  codeData.forEach((c,i)=>{
+    $(`c${i}`).oninput=e=>{
+      if(e.target.value.trim().toLowerCase() === c.ans.toLowerCase()){
+        e.target.disabled=true;e.target.classList.add('correct');$(`l${i}`).textContent=c.letter;checkAllCode();
+      }
+    };
+  });
+}
+function checkAllCode(){if(codeData.every((c,i)=>$(`c${i}`).disabled))$('code-password').classList.remove('hidden');}
+function checkPassword(){
+  const v=$('pwd-input').value.trim().toUpperCase();
+  if(v === CONTENT[CURRENT_AGE].password && codeData.every((c,i)=>$(`c${i}`).disabled)){
+    localStorage.setItem(`badge_${CURRENT_AGE}_3`,'true');$('code-result').classList.remove('hidden');$('code-result').innerHTML='🎉 Password correct!<br>Badge Earned!';updateHome();
+  }else{$('code-result').classList.remove('hidden');$('code-result').innerHTML='❌ Try again!';}
+}
+
+// --------------------------
+// QUEST 4: QUIZ
+// --------------------------
+let rProblems=[],rIdx=0,rScore=0;
+function startQuiz(){
+  rProblems = [...CONTENT[CURRENT_AGE].quiz].sort(()=>Math.random()-.5).slice(0,10);
+  rIdx=0;rScore=0;$('r-score').textContent='0';$('r-qnum').textContent='1';$('r-result').classList.add('hidden');$('r-answer').disabled=false;$('r-next').classList.add('hidden');$('r-submit').classList.remove('hidden');$('r-start').classList.add('hidden');showQuiz();
+}
+function showQuiz(){$('r-problem').textContent=rProblems[rIdx].q;$('r-answer').value='';$('r-answer').focus();$('r-problem').style.color='#ec4899';}
+function submitQuiz(){
+  const val=$('r-answer').value.trim().toLowerCase();
+  const correct=val === rProblems[rIdx].a.toLowerCase();
+  if(correct)rScore++;$('r-score').textContent=rScore;
+  $('r-answer').disabled=true;$('r-next').classList.remove('hidden');$('r-submit').classList.add('hidden');
+  $('r-problem').style.color=correct?'#22c55e':'#ef4444';
+}
+function nextQuiz(){rIdx++;if(rIdx<10){$('r-qnum').textContent=rIdx+1;$('r-answer').disabled=false;$('r-next').classList.add('hidden');$('r-submit').classList.remove('hidden');showQuiz();}else{endQuiz();}}
+function endQuiz(){
+  const ok=rScore>=7;if(ok)localStorage.setItem(`badge_${CURRENT_AGE}_4`,'true');
+  $('r-result').classList.remove('hidden');$('r-result').innerHTML=ok?`🎉 ${rScore}/10 correct!<br>Badge Earned!`:`${rScore}/10 correct.<br>Need 7 for badge.`;$('r-start').classList.remove('hidden');$('r-next').classList.add('hidden');$('r-submit').classList.add('hidden');updateHome();
+}
+
+// --------------------------
+// SHARE SYSTEM
+// --------------------------
+function generateShareLink() {
+  const name = localStorage.getItem('maraName') || "Young Scholar";
+  const progress = {};
+  ['4-6','7-9','10-12'].forEach(age=>{
+    progress[age] = [1,2,3,4].map(i=>localStorage.getItem(`badge_${age}_${i}`)==='true')
+  });
+  const data = btoa(JSON.stringify({name, progress}));
+  const url = `${window.location.origin}${window.location.pathname}?p=${data}`;
+  $('share-link').value = url;
+  $('share-link').classList.remove('hidden');
+  $('copy-btn').classList.remove('hidden');
+}
+function copyLink() {
+  $('share-link').select();document.execCommand('copy');
+  $('copy-btn').textContent = "✅ Copied!";setTimeout(()=>$('copy-btn').textContent="📋 Copy Link",2000);
+}
+function loadFromShare() {
+  const params = new URLSearchParams(window.location.search);
+  const p = params.get('p');
+  if(p) {
+    try {
+      const data = JSON.parse(atob(p));
+      localStorage.setItem('maraName', data.name);
+      Object.keys(data.progress).forEach(age=>{
+        data.progress[age].forEach((val,i)=>{
+          if(val) localStorage.setItem(`badge_${age}_${i+1}`, 'true');
+        })
+      });
+      alert(`✨ Welcome ${data.name}!\nLoaded your progress!`);
+      window.history.replaceState({}, document.title, window.location.pathname);
+    } catch(e){}
+  }
+}
+
+// --------------------------
+// NAVIGATION
+// --------------------------
+function hideAll(){document.querySelectorAll('.quest').forEach(e=>e.classList.add('hidden'));document.querySelectorAll('.home-page').forEach(e=>e.classList.add('hidden'));}
+function showHome(){hideAll();$(`home-${CURRENT_AGE}`).classList.remove('hidden');updateHome();window.scrollTo(0,0)}
+function showQuest(n, age){
+  CURRENT_QUEST = n;
+  CURRENT_AGE = age;
+  hideAll();
+  $(`quest${n}`).classList.remove('hidden');
+  window.scrollTo(0,0);
+  
+  // Set titles based on age & quest
+  if(n===1) {
+    if(age==='4-6') { $('q1-title').textContent='🔤 Letter Match'; $('q1-desc').textContent='Match the letter to the starting sound!'; }
+    if(age==='7-9') { $('q1-title').textContent='📝 Spelling Match'; $('q1-desc').textContent='Match the picture to its correct spelling!'; }
+    if(age==='10-12') { $('q1-title').textContent='🗺️ Geography Match'; $('q1-desc').textContent='Match the landmark to its country!'; }
+    initMatch();
+  }
+  if(n===2) {
+    if(age==='4-6') { $('q2-title').textContent='🔢 Count & Tap'; $('q2-desc').textContent='Whack the correct number/answer!'; }
+    if(age==='7-9') { $('q2-title').textContent='➕ Math Facts'; $('q2-desc').textContent='Whack the correct sum answer!'; }
+    if(age==='10-12') { $('q2-title').textContent='✖️ Times Tables'; $('q2-desc').textContent='Whack the correct multiplication answer!'; }
+  }
+  if(n===3) {
+    if(age==='4-6') { $('q3-title').textContent='🟦 Shape Code'; $('q3-desc').textContent='Answer shape questions to get letters!'; }
+    if(age==='7-9') { $('q3-title').textContent='🕰️ Time Code'; $('q3-desc').textContent='Read clocks to find the password!'; }
+    if(age==='10-12') { $('q3-title').textContent='➗ Fraction Code'; $('q3-desc').textContent='Solve fraction problems to unlock!'; }
+    initCode();
+  }
+  if(n===4) {
+    if(age==='4-6') { $('q4-title').textContent='🎨 Colors Quiz'; $('q4-desc').textContent='Answer all the color questions!'; }
+    if(age==='7-9') { $('q4-title').textContent='🔬 Science Quiz'; $('q4-desc').textContent='Answer fun science facts!'; }
+    if(age==='10-12') { $('q4-title').textContent='🧠 Logic Quiz'; $('q4-desc').textContent='Solve logic and reasoning problems!'; }
+    $('r-start').classList.remove('hidden');
+  }
+}
+
+function updateHome(){
+  let total = 0;
+  ['4-6','7-9','10-12'].forEach(age=>{
+    for(let i=1;i<=4;i++){
+      const earned = localStorage.getItem(`badge_${age}_${i}`)==='true';
+      if(earned) total++;
+      
+      // Update status text
+      const el = $(`s${age.replace('-','')}-${i}`);
+      if(el) el.textContent = earned ? '✅ Badge Earned!' : '🎯 Need 7/10 correct';
+      
+      // Highlight card
+      const cards = document.querySelectorAll(`#home-${age} .quest-card`);
+      if(cards[i-1]) cards[i-1].classList.toggle('earned', earned);
+    }
+  });
+  $('total-badges').textContent = total;
+}
+
+window.onload=()=>{
+  buildWhackGrid();
+  loadFromShare();
+  updateHome();
+  showHome();
+  $('r-answer').addEventListener('keydown',e=>{if(e.key==='Enter'){if(!$('r-next').classList.contains('hidden'))nextQuiz();else if(!$('r-submit').classList.contains('hidden'))submitQuiz();}});
+  $('pwd-input').addEventListener('keydown',e=>{if(e.key==='Enter')checkPassword();});
+};
+</script>
+
+</body>
+</html>
